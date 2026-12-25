@@ -13,6 +13,7 @@ A lightweight web service that enables restarting the Bluetooth service via NFC 
 - **Configurable Binding**: Control which network interface the service binds to
 - **Customizable Port**: Configure the listening port (defaults to 8989)
 - **Version Endpoint**: Query the application version via HTTP
+- **Verbose Logging**: Optionally log incoming request IP addresses, methods, and URIs
 
 ## Installation
 
@@ -49,6 +50,7 @@ The compiled binary will be available at `target/release/restart-bt`.
 
 - `--bind <IP_ADDRESS>`: IP address to bind to (default: 127.0.0.1)
 - `--port <PORT>` or `-p <PORT>`: Port to listen on (default: 8989)
+- `--verbose` or `-v`: Print each incoming request's connecting IP address, method, and URI to standard error. Behind a proxy, this is the proxy's IP address. URIs include query strings; headers and bodies are not logged.
 
 ### Environment Variables
 

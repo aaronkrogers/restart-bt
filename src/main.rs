@@ -1,7 +1,9 @@
 use axum::{
     Form, Router,
-    extract::DefaultBodyLimit,
+    extract::{ConnectInfo, DefaultBodyLimit, Request},
     http::StatusCode,
+    middleware::{self, Next},
+    response::Response,
     routing::{get, post},
 };
 use clap::Parser;
@@ -23,6 +25,10 @@ struct Args {
 
     #[arg(short, long, default_value_t = 8989)]
     port: u16,
+
+    /// Print incoming request IP addresses, methods, and URIs
+    #[arg(short, long)]
+    verbose: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -39,24 +45,37 @@ async fn main() {
         .expect("acceptable tags already initialized");
 
     let port = args.port;
-    let app = Router::new()
-        .route("/version", get(get_version))
-        .route(
-            "/restart-bluetooth",
-            post(restart_bluetooth).layer(DefaultBodyLimit::max(1024)),
-        );
+    let mut app = Router::new().route("/version", get(get_version)).route(
+        "/restart-bluetooth",
+        post(restart_bluetooth).layer(DefaultBodyLimit::max(1024)),
+    );
 
-    let addr = SocketAddr::from((
-        args.bind.unwrap_or(Ipv4Addr::LOCALHOST),
-        port,
-    ));
+    if args.verbose {
+        app = app.layer(middleware::from_fn(log_request));
+    }
+
+    let addr = SocketAddr::from((args.bind.unwrap_or(Ipv4Addr::LOCALHOST), port));
 
     let listener = tokio::net::TcpListener::bind(addr)
         .await
         .expect("failed to bind server socket");
 
     println!("listening on http://{}", addr);
-    axum::serve(listener, app).await.expect("server failed");
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
+    .expect("server failed");
+}
+
+async fn log_request(
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    request: Request,
+    next: Next,
+) -> Response {
+    eprintln!("{} {} {}", addr.ip(), request.method(), request.uri());
+    next.run(request).await
 }
 
 async fn restart_bluetooth(
@@ -105,4 +124,20 @@ fn load_acceptable_tags() -> Vec<String> {
         .map(|tag| tag.trim().to_ascii_uppercase())
         .filter(|tag| !tag.is_empty())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verbose_flag_is_optional_and_accepts_both_forms() {
+        assert!(!Args::try_parse_from(["restart-bt"]).unwrap().verbose);
+        assert!(Args::try_parse_from(["restart-bt", "-v"]).unwrap().verbose);
+        assert!(
+            Args::try_parse_from(["restart-bt", "--verbose"])
+                .unwrap()
+                .verbose
+        );
+    }
 }
